@@ -14,7 +14,7 @@ constexpr float CameraDistance = 3.8f;
 constexpr float DiskThickness = 0.035f;
 constexpr int MaxRenderSize = 160;
 constexpr uint32_t FrameIntervalMs = 33;
-constexpr float RotationRadiansPerSecond = 0.24f;
+constexpr float RotationRadiansPerSecond = -0.24f;
 constexpr uint8_t Brightness = 180;
 constexpr uint32_t Seed = 0x6A1A7u;
 static_assert(ParticleCount > 0 && SpiralArms > 0, "Use a positive particle and arm count");

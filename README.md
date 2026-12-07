@@ -101,7 +101,7 @@ Edit [`Galaxy/Config.h`](Galaxy/Config.h), then rebuild:
 | `DiskThickness` | `0.035` | Vertical star spread |
 | `MaxRenderSize` | `160` | Maximum square viewport size; higher values use more RAM |
 | `FrameIntervalMs` | `33` | Minimum time between frames; actual rate depends on hardware |
-| `RotationRadiansPerSecond` | `0.24` | Normal rotation speed; one revolution takes about 26 seconds |
+| `RotationRadiansPerSecond` | `-0.24` | Signed rotation speed; change the sign to reverse direction. One revolution takes about 26 seconds |
 | `Brightness` | `180` | Display brightness, from 0 to 255 |
 | `Seed` | `0x6A1A7` | Reproducible particle arrangement |
 

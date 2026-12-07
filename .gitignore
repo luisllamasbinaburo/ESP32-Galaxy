@@ -1,0 +1,14 @@
+tools/simulator/build*/
+.build/
+*.log
+.vs/
+.vscode/
+__vm/
+Debug/
+Release/
+*.sln
+*.vcxproj*
+*.bin
+*.elf
+*.o
+.DS_Store

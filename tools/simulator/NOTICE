@@ -1,0 +1,11 @@
+ESP32-Galaxy desktop simulator
+Copyright 2026 Luis Llamas
+
+GifWriter.h, PngWriter.h, make_images.sh and fake/ are copied or adapted from
+Luis Llamas's ESP32-BrickBreaker simulator, distributed under AGPL-3.0.
+The simulator as a whole is distributed under AGPL-3.0; see LICENSE.
+
+fake/glcdfont.h originates from Adafruit GFX and retains its BSD license.
+
+The firmware sources in ../../Galaxy are Apache-2.0 and are also compiled
+into this simulator. Their copyright and license notices are preserved.

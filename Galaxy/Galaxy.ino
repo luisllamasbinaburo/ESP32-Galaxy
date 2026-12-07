@@ -26,14 +26,19 @@ void setup() {
     }
     galaxyLeft = (M5.Display.width() - size) / 2;
     galaxyTop = (M5.Display.height() - size) / 2;
-    // A fixed starfield fills the unused area around the square rendering viewport.
+    // A fixed starfield fills the area around the square viewport; the renderer
+    // draws its own background stars with the same density inside it.
+    constexpr uint16_t skyColors[] = {0x2947, 0x3189, 0x4228, 0x5AAF, 0x7C51};
+    const int area = M5.Display.width() * M5.Display.height() - size * size;
     uint32_t seed = Config::Seed;
-    for (int i = 0; i < 110; ++i) {
+    for (int i = 0; i < area / 300; ++i) {
         seed = seed * 1664525u + 1013904223u;
         const int x = (seed >> 16) % M5.Display.width();
         seed = seed * 1664525u + 1013904223u;
         const int y = (seed >> 16) % M5.Display.height();
-        M5.Display.drawPixel(x, y, (i % 5 == 0) ? 0x7C51 : 0x2947);
+        const bool inside = x >= galaxyLeft && x < galaxyLeft + size
+                         && y >= galaxyTop && y < galaxyTop + size;
+        if (!inside) M5.Display.drawPixel(x, y, skyColors[(seed >> 8) % 5]);
     }
     galaxy.render();
     M5.Display.pushImage(galaxyLeft, galaxyTop, size, size, galaxy.pixels());

@@ -55,10 +55,14 @@ The simulated frame rate does not measure ESP32 performance.
 pause/resume, the speed cycle, and A/B button edges through the actual sketch.
 The renderer is exercised at 80, 135 and 160 pixels.
 
+`galaxy_sim --bench` times `render()` at 135 × 135 on the desktop. The absolute
+number says nothing about the ESP32, but it is a quick way to compare two
+versions of the renderer before flashing.
+
 ## How it works
 
 - Simulated time advances in 50 ms steps and the real sketch draws RGB565 pixels.
-- A fixed galaxy palette maps display colors into the GIF's 256 color limit.
+- A median-cut palette built from all recorded frames fits the GIF's 256 color limit.
 - The fake display captures the same `pushImage` calls used on the ESP32.
 - The GIF and PNG helpers and Arduino/M5 shims are adapted from Luis Llamas's
   ESP32-BrickBreaker project. This simulator is covered by [AGPL-3.0](LICENSE).

@@ -11,42 +11,59 @@ A luminous rotating spiral galaxy for an ESP32 with an M5Stack display.
 ![M5Unified](https://img.shields.io/badge/display-M5Unified-orange)
 ![License](https://img.shields.io/badge/sketch-Apache--2.0-green)
 
-Thousands of stars form four sweeping arms around a bright core. Cool blue stars,
-white clusters and pink knots rotate together against a black sky. The animation
-is generated on the ESP32; it uses no stored frames, network or external sensors.
+A grand-design spiral galaxy turns slowly on a 135 × 240 screen: a warm, glowing
+bulge, two blue-white arms edged by dark dust lanes, pink star-forming knots and a
+faint field of background stars. Every frame is rendered on the ESP32 from about
+3,000 particles; there are no stored frames, network or external sensors.
 
 ## Features
 
-- 3,200 particles with smooth subpixel motion and additive light.
-- Four spiral arms, scattered halo stars and a warm white core.
+- Five star populations: warm bulge, old disk, young blue arms, pink nebulae and absorbing dust.
+- Logarithmic spiral arms, like those of real spiral galaxies.
+- A soft half-resolution glow layer under sharp, subpixel-accurate stars.
+- Exponential tone mapping: dense regions roll off to white instead of clipping.
 - An inclined disk with perspective, a little thickness and subtle twinkling.
+- Integer-only per-pixel work, so the extra detail costs no more CPU than a plain particle splat.
 - Pause/resume and three rotation speeds.
 - A centered viewport sized from the display, capped to limit RAM use.
 - A desktop simulator that builds the real sketch and generates the images above.
 
 ## How it works
 
-The renderer places particles along four Archimedean spirals:
-`angle = armOffset + 2*pi*turns*radius + scatter`. A small fraction of particles
-are spread between the arms. The positions and colors are generated once using
-a fixed seed, so every boot starts with the same galaxy.
+At boot the renderer places particles with a fixed seed, so every start shows the
+same galaxy. Each particle belongs to one population with its own color and spread:
 
-Each frame rotates the precomputed positions in the galaxy plane, then tilts the
-3D disk by about 41 degrees. Perspective makes the near side slightly larger;
-a small vertical spread gives the disk thickness. The projected major axis is
-angled across the display. A star shares its light between its four nearest
-pixels. This bilinear splat makes slow
-movement smooth even on the 135-pixel-wide StickC Plus display. Additive color
-accumulation produces bright overlapping clusters. A radial lookup table adds
-the glowing core, then the image is converted to RGB565 for the display.
+| Population | Share | Placement |
+| --- | --- | --- |
+| Bulge | 18% | Exponential radius, round and thick, warm yellow |
+| Disk | 30% | Exponential disk that loosely follows the arms |
+| Arms | 47% | Logarithmic spirals, `angle = armOffset + winding * ln(r / r0)`, blue-white |
+| Nebulae | 5% | Small clumps along the arms, pink |
+| Dust | extra 420 | Inner edge of each arm; subtracts light, more in blue |
+
+Each frame rotates the disk, tilts it by about 41 degrees and applies perspective.
+Then the light is drawn in two layers:
+
+1. **Sharp stars**: each star shares its light between its four nearest pixels
+   (bilinear splat in 8-bit fixed point). Slow motion stays smooth even on a
+   135-pixel-wide display.
+2. **Haze**: every particle also adds light to a half-resolution grid that starts
+   with the analytic glow of the bulge and the disk. Dust subtracts from it, which
+   draws the dark lanes. The grid is blurred with a `[1 2 1]` filter and upsampled.
+
+Both layers are added in 16-bit channels and passed through an exponential tone
+curve (`1 - exp(-light)`), so overlapping stars and the core saturate gradually
+towards white. The result is packed to RGB565 in place and pushed to the display.
 
 <p align="center">
   <img src="docs/images/galaxy.png" width="270" alt="Detail of the procedurally rendered spiral galaxy">
 </p>
 
 This is a visual effect, not a gravitational simulation. The arms rotate as a
-single pattern to preserve their shape. The renderer uses about 141 KiB of heap
-at 135 × 135, or 177 KiB at its 160 × 160 cap, excluding display/library overhead.
+single pattern to preserve their shape. The renderer uses about 167 KiB of heap
+at 135 × 135, or 222 KiB at its 160 × 160 cap, excluding display/library overhead.
+No buffer is larger than 36 KiB at 135 × 135, which keeps the allocations easy to
+fit in the fragmented ESP32 heap.
 
 ## Hardware
 
@@ -91,14 +108,16 @@ Edit [`Galaxy/Config.h`](Galaxy/Config.h), then rebuild:
 
 | Constant | Default | Effect |
 | --- | --- | --- |
-| `ParticleCount` | `3200` | Number of stars; higher values increase density and CPU/RAM use |
-| `SpiralArms` | `4` | Number of spiral arms; use a positive value |
-| `SpiralTurns` | `0.85` | Winding of each arm |
-| `ArmScatter` | `0.17` | Angular spread around each arm |
+| `StarCount` | `2600` | Number of stars; higher values increase density and CPU/RAM use |
+| `DustCount` | `420` | Number of dust particles that darken the inner edge of the arms |
+| `SpiralArms` | `2` | Number of spiral arms; use a positive value |
+| `SpiralWinding` | `1.8` | Radians of arm angle per e-fold of radius; higher winds the arms tighter |
+| `ArmScatter` | `0.22` | Angular spread around each arm |
 | `InclinationRadians` | `0.72` | Disk tilt; use `0` for a face-on view |
 | `PositionAngleRadians` | `-0.30` | Orientation of the projected disk |
 | `CameraDistance` | `3.8` | Perspective strength; keep above `2` |
 | `DiskThickness` | `0.035` | Vertical star spread |
+| `Exposure` | `1.0` | Overall light level before tone mapping |
 | `MaxRenderSize` | `160` | Maximum square viewport size; higher values use more RAM |
 | `FrameIntervalMs` | `33` | Minimum time between frames; actual rate depends on hardware |
 | `RotationRadiansPerSecond` | `-0.24` | Signed rotation speed; change the sign to reverse direction. One revolution takes about 26 seconds |

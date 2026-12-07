@@ -3,6 +3,9 @@
 #include "M5Unified.h"
 #include "../../Galaxy/Galaxy.ino"
 #include "GifWriter.h"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <iostream>
 #include <stdexcept>
@@ -41,17 +44,61 @@ std::vector<uint32_t> compose() {
             image[(y + 20) * ImageWidth + x + 14] = rgb888(M5.Display.readPixel(x, y));
     return image;
 }
-// A galaxy-specific palette preserves dim blues, pink knots and the white core.
-std::vector<uint32_t> palette() {
+// Median-cut palette built from every recorded frame, after the fixed device colors.
+std::vector<uint32_t> palette(const std::vector<uint32_t>& histogram) {
     std::vector<uint32_t> colors = {0x0d1117, 0xB94A0C, 0xFF6A13, 0x090A0E, 0x282A30, 0};
-    for (int band = 0; band < 5; ++band) {
-        for (int i = 1; i <= 50; ++i) {
-            const float light = float(i) / 50;
-            const uint8_t r = uint8_t(255 * light * (band == 0 ? 0.55f : band == 1 ? 0.8f : 1.0f));
-            const uint8_t g = uint8_t(255 * light * (band == 0 ? 0.65f : band == 1 ? 0.78f : band == 2 ? 0.9f : band == 3 ? 0.5f : 1.0f));
-            const uint8_t b = uint8_t(255 * light * (band == 3 ? 0.75f : 1.0f));
-            colors.push_back((uint32_t(r) << 16) | (uint32_t(g) << 8) | b);
+    struct Entry { int rgb[3]; uint32_t count; };
+    std::vector<Entry> entries;
+    for (int c = 1; c < 65536; ++c) {
+        if (!histogram[c]) continue;
+        const uint32_t rgb = rgb888(uint16_t(c));
+        entries.push_back({{int(rgb >> 16), int((rgb >> 8) & 255), int(rgb & 255)}, histogram[c]});
+    }
+    using Box = std::pair<std::size_t, std::size_t>;
+    std::vector<Box> boxes = {{0, entries.size()}};
+    const std::size_t wanted = 256 - colors.size();
+    while (boxes.size() < wanted) {
+        // Split the box with the widest weighted channel range at its weighted median.
+        int bestBox = -1, bestAxis = 0;
+        double bestScore = 0;
+        for (std::size_t b = 0; b < boxes.size(); ++b) {
+            if (boxes[b].second - boxes[b].first < 2) continue;
+            uint64_t weight = 0;
+            for (int axis = 0; axis < 3; ++axis) {
+                int low = 255, high = 0;
+                for (std::size_t i = boxes[b].first; i < boxes[b].second; ++i) {
+                    low = std::min(low, entries[i].rgb[axis]);
+                    high = std::max(high, entries[i].rgb[axis]);
+                    if (axis == 0) weight += entries[i].count;
+                }
+                const double score = double(high - low) * std::sqrt(double(weight));
+                if (score > bestScore) { bestScore = score; bestBox = int(b); bestAxis = axis; }
+            }
         }
+        if (bestBox < 0) break;
+        auto [first, last] = boxes[bestBox];
+        std::sort(entries.begin() + first, entries.begin() + last,
+                  [bestAxis](const Entry& a, const Entry& b) { return a.rgb[bestAxis] < b.rgb[bestAxis]; });
+        uint64_t total = 0, running = 0;
+        for (std::size_t i = first; i < last; ++i) total += entries[i].count;
+        std::size_t split = first + 1;
+        for (std::size_t i = first; i < last - 1; ++i) {
+            running += entries[i].count;
+            split = i + 1;
+            if (running * 2 >= total) break;
+        }
+        boxes[bestBox] = {first, split};
+        boxes.push_back({split, last});
+    }
+    for (const auto& [first, last] : boxes) {
+        double sum[3] = {}, weight = 0;
+        for (std::size_t i = first; i < last; ++i) {
+            for (int axis = 0; axis < 3; ++axis) sum[axis] += double(entries[i].rgb[axis]) * entries[i].count;
+            weight += entries[i].count;
+        }
+        if (weight == 0) continue;
+        colors.push_back((uint32_t(sum[0] / weight + 0.5) << 16) | (uint32_t(sum[1] / weight + 0.5) << 8)
+                         | uint32_t(sum[2] / weight + 0.5));
     }
     return colors;
 }
@@ -106,36 +153,57 @@ void check() {
     require(galaxy.speedIndex() == 2, "Sketch B button did not change speed");
     std::cout << "Passed: dimensions, deterministic frames, rotation, pause, speed and sketch buttons.\n";
 }
+// Desktop timing is not ESP32 timing, but it compares renderer versions fairly.
+void bench() {
+    Galaxy renderer;
+    require(renderer.begin(135), "Renderer allocation failed");
+    constexpr int Frames = 2000;
+    const auto start = std::chrono::steady_clock::now();
+    for (int i = 0; i < Frames; ++i) { renderer.update(0.033f); renderer.render(); }
+    const std::chrono::duration<double, std::micro> elapsed = std::chrono::steady_clock::now() - start;
+    std::cout << "render() at 135x135: " << elapsed.count() / Frames << " us/frame\n";
+}
 }
 
 int main(int argc, char** argv) {
     try {
         if (argc > 1 && std::string(argv[1]) == "--check") { check(); return 0; }
+        if (argc > 1 && std::string(argv[1]) == "--bench") { bench(); return 0; }
         const std::filesystem::path output = argc > 1 ? argv[1] : "docs/images";
         std::filesystem::create_directories(output);
         setup();
         require(ready, "Sketch setup failed");
-        const auto colors = palette();
-        std::vector<uint8_t> rgb565Lookup(65536);
-        for (int c = 0; c < 65536; ++c) rgb565Lookup[c] = nearest(rgb888(uint16_t(c)), colors);
-        GifWriter gif;
-        require(gif.Open((output / "demo.gif").string().c_str(), ImageWidth, ImageHeight, SCALE, colors), "Cannot open GIF");
-        std::vector<uint8_t> frame(ImageWidth * ImageHeight);
         const auto body = compose();
-        for (std::size_t i = 0; i < body.size(); ++i) frame[i] = nearest(body[i], colors);
         // Six seconds at 20 fps; the real sketch receives the same 50 ms steps.
-        for (int i = 0; i < 120; ++i) {
+        constexpr int Frames = 120, ScreenPixels = 135 * 240;
+        std::vector<uint16_t> screens(std::size_t(Frames) * ScreenPixels);
+        std::vector<uint32_t> histogram(65536);
+        for (int i = 0; i < Frames; ++i) {
             SimAdvance(50); loop();
+            uint16_t* screen = screens.data() + std::size_t(i) * ScreenPixels;
             for (int y = 0; y < 240; ++y)
-                for (int x = 0; x < 135; ++x)
-                    frame[(y + 20) * ImageWidth + x + 14] = rgb565Lookup[M5.Display.readPixel(x, y)];
-            gif.AddFrame(frame, 5);
+                for (int x = 0; x < 135; ++x) ++histogram[screen[y * 135 + x] = M5.Display.readPixel(x, y)];
             if (i == 45) {
                 WritePng((output / "device.png").string(), compose(), ImageWidth, ImageHeight);
                 std::vector<uint32_t> detail(galaxy.size() * galaxy.size());
                 for (std::size_t p = 0; p < detail.size(); ++p) detail[p] = rgb888(galaxy.pixels()[p]);
                 WritePng((output / "galaxy.png").string(), detail, galaxy.size(), galaxy.size());
             }
+        }
+        const auto colors = palette(histogram);
+        std::vector<uint8_t> rgb565Lookup(65536);
+        for (int c = 0; c < 65536; ++c)
+            if (histogram[c]) rgb565Lookup[c] = nearest(rgb888(uint16_t(c)), colors);
+        GifWriter gif;
+        require(gif.Open((output / "demo.gif").string().c_str(), ImageWidth, ImageHeight, SCALE, colors), "Cannot open GIF");
+        std::vector<uint8_t> frame(ImageWidth * ImageHeight);
+        for (std::size_t i = 0; i < body.size(); ++i) frame[i] = nearest(body[i], colors);
+        for (int i = 0; i < Frames; ++i) {
+            const uint16_t* screen = screens.data() + std::size_t(i) * ScreenPixels;
+            for (int y = 0; y < 240; ++y)
+                for (int x = 0; x < 135; ++x)
+                    frame[(y + 20) * ImageWidth + x + 14] = rgb565Lookup[screen[y * 135 + x]];
+            gif.AddFrame(frame, 5);
         }
         gif.Close();
         std::cout << "Wrote demo.gif (120 frames, 6 s), device.png and galaxy.png to " << output << '\n';
